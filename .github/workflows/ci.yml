@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: make test (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    strategy:
+      # Run both legs to completion even if one fails, so a red badge points at
+      # the right cause.
+      fail-fast: false
+      matrix:
+        include:
+          - mode: plain
+            flags: ""
+          - mode: sanitized
+            flags: "SANITIZE=1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compiler version
+        run: cc --version
+
+      # AddressSanitizer can abort at startup on recent Ubuntu runners: the
+      # kernel's ASLR entropy is higher than the sanitizer's shadow mapping
+      # allows ("Shadow memory range interleaves..."). Lower it for the
+      # sanitized leg only; a harmless no-op on kernels that don't need it.
+      - name: Relax ASLR entropy for AddressSanitizer
+        if: matrix.mode == 'sanitized'
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      # Each matrix leg is a fresh checkout, so plain and sanitized never share
+      # the build/ directory and no `make clean` between them is needed.
+      - name: Build and run the correctness suite
+        run: make test ${{ matrix.flags }}
